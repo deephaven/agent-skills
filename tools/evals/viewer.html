@@ -1395,9 +1395,21 @@
             var bl = blocks[b];
             if (bl.type === "thinking") {
               var thinkText = bl.thinking || "";
-              var words = thinkText.split(/\s+/).filter(Boolean).length;
-              turns.push({ type: "think", ms: ms, words: words,
-                preview: thinkText.substring(0, 100), full: thinkText });
+              var sig = bl.signature || "";
+              if (!thinkText && sig) {
+                // Encrypted/redacted thinking — Opus 4.7 and similar
+                // models return only the signed payload, not the
+                // reasoning text. Surface this so the row doesn't
+                // look like a missing capture.
+                turns.push({ type: "think", ms: ms, words: 0,
+                  redacted: true, sigBytes: sig.length,
+                  preview: "(redacted — signature only, " + sig.length + " bytes)",
+                  full: "[Encrypted thinking block]\n\nThe model returned a signed thinking payload but no plaintext reasoning. This is normal for some models (e.g. Opus 4.7) which redact extended thinking by default.\n\nsignature length: " + sig.length + " bytes" });
+              } else {
+                var words = thinkText.split(/\s+/).filter(Boolean).length;
+                turns.push({ type: "think", ms: ms, words: words,
+                  preview: thinkText.substring(0, 200), full: thinkText });
+              }
             } else if (bl.type === "text") {
               turns.push({ type: "text", ms: ms, tok: tok,
                 preview: (bl.text || "").substring(0, 120), full: bl.text || "" });
@@ -1517,7 +1529,11 @@
         // Preview (collapsed single line)
         const prev = document.createElement("span");
         prev.className = "t-preview";
-        if (t.type === "think" && t.words) prev.textContent = "~" + t.words + " words \u00b7 " + (t.preview || "");
+        if (t.type === "think") {
+          if (t.redacted) prev.textContent = t.preview || "(redacted thinking)";
+          else if (t.words) prev.textContent = "~" + t.words + " words \u00b7 " + (t.preview || "");
+          else prev.textContent = t.preview || "(empty)";
+        }
         else prev.textContent = t.preview || "";
         row.appendChild(prev);
 

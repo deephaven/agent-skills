@@ -164,7 +164,7 @@ def generate_transcript(events: list[dict], eval_name: str) -> str:
                         lines.append(f"**Status:** {status}")
                         lines.append(f"**Output:**")
                         lines.append("```")
-                        lines.append(truncate(result_text, 500))
+                        lines.append(truncate(result_text, 2000))
                         lines.append("```")
                         lines.append("")
                 if any(isinstance(b, dict) and b.get("type") == "tool_result" for b in content):
@@ -190,16 +190,26 @@ def generate_transcript(events: list[dict], eval_name: str) -> str:
 
                     if btype == "thinking":
                         thinking_text = block.get("thinking", "")
-                        tokens = len(thinking_text.split())  # rough estimate
-                        lines.append(f"### Thinking (~{tokens} words)")
-                        lines.append(truncate(thinking_text, 500))
-                        lines.append("")
+                        signature = block.get("signature", "")
+                        if not thinking_text and signature:
+                            # Encrypted/redacted thinking — Opus 4.7 and other
+                            # models may return only the signed payload.
+                            lines.append(
+                                "### Thinking (redacted — signature only, "
+                                f"{len(signature)} bytes)"
+                            )
+                            lines.append("")
+                        else:
+                            tokens = len(thinking_text.split())
+                            lines.append(f"### Thinking (~{tokens} words)")
+                            lines.append(truncate(thinking_text, 4000))
+                            lines.append("")
 
                     elif btype == "text":
                         text = block.get("text", "")
                         if text.strip():
                             lines.append("### Response")
-                            lines.append(truncate(text, 1000))
+                            lines.append(truncate(text, 4000))
                             lines.append("")
 
                     elif btype == "tool_use":
@@ -207,7 +217,7 @@ def generate_transcript(events: list[dict], eval_name: str) -> str:
                         inp = block.get("input", {})
                         inp_str = json.dumps(inp) if isinstance(inp, dict) else str(inp)
                         lines.append(f"### Tool Use: {name}")
-                        lines.append(f"**Input:** {truncate(inp_str, 200)}")
+                        lines.append(f"**Input:** {truncate(inp_str, 1000)}")
                         lines.append("")
 
             if usage:

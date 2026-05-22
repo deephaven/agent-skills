@@ -8,6 +8,13 @@ You will complete ALL phases below in this single session. Do not stop early.
 
 ---
 
+## Tooling Notes
+
+- `dh exec` auto-prints every top-level table variable (column types + head rows). You don't need `print()` calls.
+- The Bash tool already reports each command's exit code and full output. Don't re-run an unchanged command to grep, tail, or recheck the exit code — the first invocation has everything.
+
+---
+
 ## Phase 1: Write Dashboard Script
 
 {TASK_PROMPT}
@@ -20,12 +27,11 @@ Write a SINGLE Python script that uses Deephaven APIs:
 - Create a `deephaven.ui` dashboard: `dashboard = ui.dashboard(layout())`
 - Organize the dashboard with clear labels and logical layout
 
-Example CSV loading (use the path from the task, not this exact path):
+Example CSV loading — copy the absolute path verbatim from the task prompt above; do NOT invent a different path:
 
 ```python
 from deephaven import read_csv
-# do not use a /workspace/tools/evals/data/... path, use the exact path given in the task
-data = read_csv("/home/sandbox/agent-skills/tools/evals/data/some-dataset/file.csv")
+data = read_csv("{DATA_DIR}/some-dataset/file.csv")
 ```
 
 Write the script to: {OUTPUT_DIR}/script.py
@@ -34,20 +40,16 @@ Write the script to: {OUTPUT_DIR}/script.py
 
 ## Phase 2: Verify Script
 
-Run the script to verify it works:
+Run:
 
 ```
 dh exec {OUTPUT_DIR}/script.py --timeout 120
 ```
 
-and if that succeeds, check the dashboard snapshot works as expected:
+If it exits 0 with no traceback, render:
 
 ```
 dh render {OUTPUT_DIR}/script.py --widget dashboard --timeout 30000
 ```
 
-- If either fails, read the error, fix the script, and retry
-- You may retry up to a total of 8 times
-- After each fix, write the updated script and re-run
-
-Stop once the script runs successfully (exit code 0), or you have exhausted a total of 8 retry attempts.
+If either fails, edit the script and re-run. Up to 8 attempts total. Stop once both succeed.

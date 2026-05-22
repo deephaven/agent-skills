@@ -1,15 +1,19 @@
 # Deephaven CSV Reference
 
-> If the CSV contains timestamp or date columns, also read `references/time-operations.md` for parsing and timezones.
-
 Use `deephaven.read_csv` (not pandas) to keep data in-engine.
+
+**Default: `read_csv(path)` with no `header=`, then verify with `.meta_table`.** Auto-inference picks `string`/`int*`/`double`/`bool`; blanks become `NaN`/null and unparseable values (`-`, `N/A`) fall back to `string` rather than failing. `header=` is **all-or-nothing** — every column listed, file header replaced — so reach for it only for headerless files or wholesale retyping. **Bias toward post-import fixes in `.update()`:** cast single problem columns there, and for chart x-axes parse to `Instant` with `parseInstant()` (`"Ts = parseInstant(DateStr + \`T00:00:00 UTC\`)"`for`YYYY-MM-DD`), never `parseLocalDate`(see`references/time-operations.md`). Don't blanket-coerce numerics to `string` "to be safe" — it forces wrong choices downstream.
+
+To clean: `rename_columns` or `view` aliases to rename; `.where()` to filter; `isNull()` + ternaries for nulls; cast strings via `Double.parseDouble()` / `Integer.parseInt()` in `.update()`, guarding nullable cols (`isNull(Col) ? null : Integer.parseInt(Col)`).
+
+> If the CSV contains timestamp or date columns, also read `references/time-operations.md` for parsing and timezones.
 
 ## read_csv
 
 `read_csv(path, header=None, headless=False, header_row=0, skip_rows=0, num_rows=MAX_LONG, ignore_empty_lines=False, allow_missing_columns=False, ignore_excess_columns=False, delimiter=",", quote='"', ignore_surrounding_spaces=True, trim=False) -> Table`
 
 - `path`: file path or URL. Compressed (`.gz`, `.zip`, `.bz2`, `.7z`, `.zst`, `.tar` variants) read natively — no decompression.
-- `header`: dict `{name: dht.DType}` — defines names + types; **overrides** any file header row. Primary way to fix bad inference or rename.
+- `header`: dict `{name: dht.DType}` — names + types for every column; replaces the file's header row.
 - `headless`: file has no header; columns auto-named `Column1`, `Column2`, ...
 - `header_row` / `skip_rows` / `num_rows`: header row index (rows above skipped) / rows to skip after header / cap data rows.
 - `ignore_empty_lines` (skip blanks), `allow_missing_columns` (null-fill), `ignore_excess_columns` (drop extras) — tolerance flags.
@@ -100,9 +104,9 @@ t = read_csv(
 )
 ```
 
-### Non-numeric sentinels (`-`, `N/A`, blanks)
+### Non-numeric sentinels (`-`, `N/A`)
 
-A `double`/`int` column fails at the first non-numeric row. Fix: import as `dht.string`, then clean and cast.
+Auto-inference already handles these: blanks become `NaN`/null; non-blank tokens (`-`, `N/A`, `unknown`) make the whole column fall back to `string`. No `header=` needed — just clean and cast post-import.
 
 ```python
 from pathlib import Path
@@ -136,7 +140,3 @@ t = empty_table(100).update(["X = 0.1 * i", "Y = sin(X)", "Z = cos(X)"])
 write_csv(t, "/tmp/output.csv")
 write_csv(t, "/tmp/partial.csv", cols=["X", "Y"])
 ```
-
-## After import
-
-Prefer setting types via `header` at import time over post-import casting. To clean later: `rename_columns` or `view` aliases to rename; `.where()` to filter; `isNull()` + ternaries for nulls; cast strings via `Double.parseDouble()` / `Integer.parseInt()` in `.update()`, guarding nullable cols (`isNull(Col) ? null : Integer.parseInt(Col)`); parse dates with `parseInstant()` / `parseLong()` (see `references/time-operations.md`).

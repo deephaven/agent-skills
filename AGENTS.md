@@ -128,6 +128,7 @@ There is also `uv run token-tui` for an interactive terminal UI over the same da
 - Code blocks tagged with `# pseudo` or `# incomplete` comments are skipped during syntax validation
 - SKILL.md frontmatter must include: name, description, license, metadata.author, metadata.version
 - The skill name must match the directory name and use lowercase with hyphens
+- **Never mention `dh exec`, `dh render`, or any `dh` CLI subcommand in `SKILL.md` or `references/*.md`.** These are internal eval/validation tools and aren't available to end users of the skill. Skill files describe *what* to do (Deephaven Python APIs); the harness chooses *how* to run it.
 
 ---
 

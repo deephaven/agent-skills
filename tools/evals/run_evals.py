@@ -141,6 +141,7 @@ def build_prompt(eval_def: dict, output_dir: Path, config: str) -> str:
     prompt = template.replace("{SKILL_PREAMBLE}", preamble)
     prompt = prompt.replace("{TASK_PROMPT}", task_prompt)
     prompt = prompt.replace("{OUTPUT_DIR}", str(output_dir.resolve()))
+    prompt = prompt.replace("{DATA_DIR}", abs_data_dir)
     return prompt
 
 
@@ -166,6 +167,50 @@ def delete_session_log(session_id: str) -> bool:
         log_path.unlink()
         return True
     return False
+
+
+def _primary_model_from_jsonl(jsonl_path: Path) -> str | None:
+    """Return the model that produced the most output tokens in the session.
+
+    The harness can interleave smaller auxiliary models (e.g. haiku for
+    summaries / compaction) alongside the primary executor. Counting output
+    tokens per ``message.model`` yields the actual primary model, which is
+    what we want to surface in the benchmark report.
+    """
+    if not jsonl_path.exists():
+        return None
+    totals: dict[str, int] = {}
+    seen_msg_ids: set[str] = set()
+    try:
+        with open(jsonl_path) as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    e = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if e.get("type") != "assistant":
+                    continue
+                msg = e.get("message", {}) or {}
+                model = msg.get("model")
+                if not model:
+                    continue
+                msg_id = msg.get("id")
+                # Don't double-count streaming chunks that share an id.
+                if msg_id and msg_id in seen_msg_ids:
+                    continue
+                if msg_id:
+                    seen_msg_ids.add(msg_id)
+                usage = msg.get("usage", {}) or {}
+                out_tok = usage.get("output_tokens", 0) or 0
+                totals[model] = totals.get(model, 0) + out_tok
+    except OSError:
+        return None
+    if not totals:
+        return None
+    return max(totals.items(), key=lambda kv: kv[1])[0]
 
 
 async def _execute_claude(
@@ -266,6 +311,11 @@ async def run_single(
             "--verbose",
             "--dangerously-skip-permissions",
             "--strict-mcp-config",
+            # Models like Opus 4.7 redact extended thinking by default
+            # (empty `thinking`, signature only). Request the summary so
+            # the JSONL captures human-readable reasoning for the report.
+            "--thinking-display",
+            "summarized",
         ]
         if config == "without_skill":
             cmd.append("--disable-slash-commands")
@@ -310,10 +360,25 @@ async def run_single(
             if claude_parsed:
                 result["cost_usd"] = claude_parsed.get("cost_usd")
                 result["num_turns"] = claude_parsed.get("num_turns")
-                # Extract actual model used from modelUsage keys
+                # Extract actual model used. modelUsage keys are insertion-
+                # ordered and the first one is often a small auxiliary model
+                # (e.g. haiku for summaries) — pick the model with the most
+                # output tokens instead, which is the primary executor.
                 model_usage = claude_parsed.get("modelUsage", {})
                 if model_usage:
-                    result["model_used"] = next(iter(model_usage))
+                    def _out_tok(entry):
+                        if not isinstance(entry, dict):
+                            return 0
+                        return (
+                            entry.get("outputTokens")
+                            or entry.get("output_tokens")
+                            or 0
+                        )
+                    primary = max(
+                        model_usage.items(),
+                        key=lambda kv: _out_tok(kv[1]),
+                    )[0]
+                    result["model_used"] = primary
 
             if exec_result["stderr"]:
                 result["stderr"] = exec_result["stderr"].decode()[:2000]
@@ -323,6 +388,12 @@ async def run_single(
             if log_src:
                 shutil.copy2(log_src, outputs_dir / "raw.jsonl")
                 result["session_log_copied"] = True
+                # Cross-check primary model against the JSONL's assistant
+                # events — that is the ground truth for what model actually
+                # answered the user. Falls back gracefully if absent.
+                jsonl_model = _primary_model_from_jsonl(outputs_dir / "raw.jsonl")
+                if jsonl_model:
+                    result["model_used"] = jsonl_model
             else:
                 result["session_log_copied"] = False
 

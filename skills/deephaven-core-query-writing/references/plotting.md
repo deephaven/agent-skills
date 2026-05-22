@@ -41,7 +41,7 @@ Docs per function: `https://deephaven.io/core/plotly/docs/<function_name>.md`.
 - **`dx.bar` plots values as-is** — pre-aggregate with `agg_by`/`count_by` first.
 - **`dx.histogram` only accepts numeric columns** — for categorical counts, pre-aggregate then use `dx.bar`.
 - **String x-axis renders in insertion order**, not sorted — sort the table or convert to a temporal type first.
-- **Time axes require `Instant` or `ZonedDateTime`** — `LocalDate` renders as a numeric axis and the line silently fails. Parse with `parseInstant(...)`; reserve `LocalDate` for `where` and date arithmetic.
+- **Time axes accept only `Instant` or `ZonedDateTime`.** Any other type produces a broken chart. If a column isn't already `Instant` or `ZonedDateTime`, `parseInstant(...)` it before charting.
 
 ## Common Parameters
 

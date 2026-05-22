@@ -21,7 +21,7 @@ Read the relevant reference before writing code — Deephaven APIs differ from s
 | `iceberg.md` | reads/writes Iceberg tables |
 | `ui.md` | builds dashboards, components, hooks, `ui.table` |
 | `plotting.md` | makes charts with `dx` |
-| `csv.md` | imports/exports CSVs |
+| `csv.md` | imports/exports CSVs, always read when importing CSV |
 
 ## Core Principles
 

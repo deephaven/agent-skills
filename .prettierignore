@@ -1,0 +1,3 @@
+# Skill markdown is token-counted; prettier's table-padding and other
+# whitespace reformatting wastes tokens. Skip the whole skills tree.
+skills/
