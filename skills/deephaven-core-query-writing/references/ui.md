@@ -20,7 +20,7 @@ result = my_component()
 
 - `use_state` — state that triggers re-renders. `use_memo` — cache expensive computations and tables created in components. `use_callback` — cache function defs. `use_effect` — side effects. `use_ref` — mutable ref (no re-render).
 - `use_table_data` / `use_column_data` / `use_row_data` / `use_row_list` / `use_cell_data` — read table contents (full / column-as-list / row-as-dict / row-as-list / cell).
-- `use_table_listener` — listen for table updates. `use_liveness_scope` — manage table lifecycle in state. `use_render_queue` — thread-safe state updates.
+- `use_table_listener` — side effects on table updates (not a render timer — see [Live data](#live-data-and-re-renders)). `use_liveness_scope` — manage table lifecycle in state. `use_render_queue` — thread-safe state updates.
 
 ## Dashboard Structure
 
@@ -57,7 +57,7 @@ Pick from a set. `picker` (dropdown) is default; `combo_box` adds search/free-te
 
 **Static options (`ui.item()` per option):** only when choices are fixed in code, or to inject extras like "All". For an "All" entry: `selected, set_selected = ui.use_state(None)` → `ui.picker(ui.item("All", key="All"), ui.item("A"), ..., selected_key=selected or "All", on_selection_change=lambda v: set_selected(None if v == "All" else v))`.
 
-**Do NOT mix `ui.item()` with a Table in the same picker** — items are silently dropped. To combine, materialize with `use_column_data`: `ui.picker(ui.item("All", key="All"), *[ui.item(v) for v in ui.use_column_data(t, "Sym")], ...)`.
+**Do NOT mix `ui.item()` with a Table in the same picker** — items are silently dropped. To combine, `merge` the extras into the table so new options still appear live: `opts = merge([new_table([string_col("Sym", ["All"])]), t.select_distinct("Sym")])` → `ui.picker(opts, selected_key=selected or "All", ...)`. For display text that differs from the key, add a label column and pass `ui.item_table_source(opts, key_column="Sym", label_column="Label")`.
 
 ```python
 from deephaven import empty_table, ui
@@ -88,6 +88,51 @@ def filtered_dashboard(t):
 
 
 dashboard = ui.dashboard(filtered_dashboard(source))
+```
+
+## Live data and re-renders
+
+Let tables drive renders. Derive live data with table operations (at script root, or in `use_memo`); the engine updates only what changed, and a component reading the result re-renders when it ticks.
+
+- **Never poll.** Don't compute in Python (e.g. pandas) on a background thread and write globals or input tables for the UI to re-read, and don't trigger re-renders with a `time_table` + `use_table_listener` heartbeat. The Python work holds the GIL the render loop needs, so the UI stalls, and data lags by up to a heartbeat. Rewriting one such dashboard as table operations halved its CPU and cut picker latency from up to 18 s to under 1 s.
+- **Every `set_state` re-renders, even with an unchanged value**, and a re-render reruns the component and **every non-memoized descendant**.
+- **Read ticking data in the smallest component that shows it**, and mark components `@ui.component(memo=True)` (deephaven-ui ≥ 0.39) so a parent re-render skips them when their props are equal. Tables compare by identity, so create them in `use_memo`. Hook small derived tables (`agg_by`, `count_by`, `select_distinct`) so a hook fires only when the shown value changes.
+- **Keep event handlers stable.** Callbacks reach the client by identity: an inline handler gets a new id each render, and a click sent against the previous render is silently dropped (server logs `Callable not found`). Pass `use_state` setters directly (stable since 0.40.2) or wrap handlers in `ui.use_callback(fn, deps)`.
+- Rules that need Python: call a typed function from a query string (`def tenor(path: str) -> str`) with `update`, not `update_view` (which re-evaluates on every read).
+
+```python
+from deephaven import agg, time_table, ui
+
+trades = time_table("PT0.5s").update(
+    ["Sym = ii % 2 == 0 ? `AAPL` : `MSFT`", "Size = ii % 10"]
+)
+totals = trades.agg_by(agg.sum_("Volume = Size"), by="Sym")
+
+
+@ui.component(memo=True)
+def volume(sym):
+    # Only this component re-renders when the total ticks.
+    vol = ui.use_memo(lambda: totals.where(f"Sym = `{sym}`").view("Volume"), [sym])
+    return ui.text(f"{sym} volume: {ui.use_cell_data(vol, sentinel=0)}")
+
+
+@ui.component
+def live_board():
+    sym, set_sym = ui.use_state("AAPL")
+    sym_trades = ui.use_memo(lambda: trades.where(f"Sym = `{sym}`"), [sym])
+    picker = ui.picker(
+        totals.view("Sym"),
+        selected_key=sym,
+        on_selection_change=set_sym,  # stable setter, not a new lambda per render
+        label="Symbol",
+    )
+    return ui.column(
+        ui.panel(picker, volume(sym), title="Controls"),
+        ui.panel(ui.table(sym_trades, reverse=True), title="Trades"),
+    )
+
+
+live = ui.dashboard(live_board())
 ```
 
 ## Buttons & Icons
